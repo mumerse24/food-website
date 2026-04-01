@@ -16,6 +16,7 @@ import OrderConfirmationPage from "./pages/SuccessPage" // ✅ NEW
 import SuccessPage from "./pages/SuccessPage" // ✅ NEW
 import OrderHistoryPage from "./pages/OrderHistory" // ✅ NEW
 import OrderTrackingPage from "./pages/OrderTrackingPage" // ✅ NEW
+import Chatbot from "./components/Chatbot" // ✅ NEW AI Chatbot
 
 // Admin - All admin files are in pages folder
 import AdminPage from "./pages/AdminPage"
@@ -89,6 +90,9 @@ function App() {
               {/* ✅ Catch-all route - redirect to home */}
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
+            
+            {/* AI Assistant Chatbot */}
+            <Chatbot />
           </div>
         </CartProvider>
       </ThemeProvider>

@@ -54,8 +54,8 @@ const validateMenuItem = [
   body("name").trim().isLength({ min: 2, max: 100 }).withMessage("Item name must be between 2 and 100 characters"),
   body("description")
     .trim()
-    .isLength({ min: 10, max: 300 })
-    .withMessage("Description must be between 10 and 300 characters"),
+    .isLength({ min: 10, max: 1000 })
+    .withMessage("Description must be between 10 and 1000 characters"),
   body("price").isFloat({ min: 0.01 }).withMessage("Price must be a positive number"),
   body("category").trim().notEmpty().withMessage("Category is required"),
   body("preparationTime").isInt({ min: 1, max: 120 }).withMessage("Preparation time must be between 1 and 120 minutes"),

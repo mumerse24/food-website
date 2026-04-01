@@ -1,5 +1,5 @@
 import api from "./api"
-import type { Restaurant, Order, User, MenuItem, ApiResponse } from "../types"
+import type { Restaurant, Order, User, MenuItem, ApiResponse, Feedback } from "../types"
 
 // ✅ Type Definitions matched to Backend Responses
 interface Pagination {
@@ -17,6 +17,8 @@ interface AdminStats {
     totalRevenue: number
     pendingRestaurants: number
     activeOrders: number
+    collectedRevenue: number
+    deliveredOrdersCount: number
   }
   recentActivity: {
     users: User[]
@@ -159,6 +161,13 @@ export const adminService = {
     return response.data
   },
 
+  collectCash: async (riderId: string) => {
+    const response = await api.post<ApiResponse<any>>(
+      `/admin/riders/${riderId}/collect-cash`
+    )
+    return response.data
+  },
+
   // ============ 📦 MENU MANAGEMENT (CRUD) ============
 
   // ✅ GET /api/menu/restaurant/:restaurantId
@@ -284,6 +293,17 @@ export const adminService = {
 
   getFeedbackStats: async () => {
     const response = await api.get("/admin/feedback/stats")
+    return response.data
+  },
+
+  // ✅ New Feedback/Complaint Management
+  getComplaints: async () => {
+    const response = await api.get<ApiResponse<Feedback[]>>("/feedback")
+    return response.data
+  },
+
+  updateComplaintStatus: async (id: string, status: string) => {
+    const response = await api.put<ApiResponse<Feedback>>(`/feedback/${id}/status`, { status })
     return response.data
   },
 }

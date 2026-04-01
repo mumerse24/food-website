@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useState, useRef } from "react"
 import { useNavigate } from "react-router-dom"
 import { format } from "date-fns"
 import {
@@ -36,7 +36,10 @@ export default function OrderHistoryPage() {
     const [modifyItems, setModifyItems] = useState<any[]>([])
     const [isSaving, setIsSaving] = useState(false)
 
+    const fetchedRef = useRef(false)
     useEffect(() => {
+        if (fetchedRef.current) return
+        fetchedRef.current = true
         fetchOrders()
     }, [])
 
@@ -313,7 +316,7 @@ export default function OrderHistoryPage() {
             </main>
 
             <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
-                <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto p-0 border-none bg-transparent shadow-none">
+                <DialogContent aria-describedby={undefined} className="max-w-3xl max-h-[90vh] overflow-y-auto p-0 border-none bg-transparent shadow-none">
                     {selectedOrder && (
                         <div className="relative">
                             <OrderBill order={selectedOrder} />
@@ -328,7 +331,7 @@ export default function OrderHistoryPage() {
             </Dialog>
 
             <Dialog open={isModifyModalOpen} onOpenChange={setIsModifyModalOpen}>
-                <DialogContent className="max-w-md bg-white rounded-2xl p-6">
+                <DialogContent aria-describedby={undefined} className="max-w-md bg-white rounded-2xl p-6">
                     <CardHeader className="px-0 pt-0">
                         <CardTitle>Modify Order Items</CardTitle>
                         <CardDescription>Adjust quantities or remove items from your pending order.</CardDescription>

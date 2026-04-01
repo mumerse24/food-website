@@ -33,6 +33,7 @@ interface RiderProfile {
     stats: {
         totalDeliveries: number
         totalEarnings: number
+        pendingCashToRemit: number
     }
 }
 
@@ -90,6 +91,18 @@ export const updateRiderOrderStatus = createAsyncThunk(
             return response.data
         } catch (error: any) {
             return rejectWithValue(error.data?.message || "Failed to update status")
+        }
+    }
+)
+
+export const notifyRiderArrival = createAsyncThunk(
+    "rider/notifyArrival",
+    async (orderId: string, { rejectWithValue }) => {
+        try {
+            const response = await riderService.notifyArrival(orderId)
+            return response.data
+        } catch (error: any) {
+            return rejectWithValue(error.data?.message || "Failed to notify arrival")
         }
     }
 )
@@ -202,6 +215,13 @@ const riderSlice = createSlice({
                 }
             })
             .addCase(updateRiderOrderStatus.rejected, (state, action) => {
+                state.error = action.payload as string
+            })
+            // Notify Arrival
+            .addCase(notifyRiderArrival.fulfilled, (state) => {
+                // Success handled locally by components (e.g. toasts)
+            })
+            .addCase(notifyRiderArrival.rejected, (state, action) => {
                 state.error = action.payload as string
             })
             // Fetch History

@@ -5,6 +5,7 @@ const Restaurant = require("../models/Restaurant")
 const Order = require("../models/Order")
 const MenuItem = require("../models/MenuItem")
 const { adminAuth } = require("../middleware/auth")
+const { autoAssignOrder } = require("../utils/riderAutomation")
 
 const router = express.Router()
 
@@ -76,6 +77,8 @@ router.get("/dashboard", adminAuth, async (req, res) => {
       totalRevenue,
       pendingRestaurants,
       activeOrders,
+      deliveredOrdersCount,
+      collectedRevenue,
       recentUsers,
       recentOrders,
       ordersByStatus,
@@ -90,6 +93,13 @@ router.get("/dashboard", adminAuth, async (req, res) => {
       // Pending items
       Restaurant.countDocuments({ status: "pending" }),
       Order.countDocuments({ status: { $in: ["confirmed", "preparing", "ready", "out_for_delivery"] } }),
+
+      // Delivered stats
+      Order.countDocuments({ status: "delivered" }),
+      Order.aggregate([
+        { $match: { status: "delivered" } },
+        { $group: { _id: null, total: { $sum: "$pricing.total" } } }
+      ]),
 
       // Recent activity
       User.find({ role: "customer" })
@@ -128,6 +138,8 @@ router.get("/dashboard", adminAuth, async (req, res) => {
           totalRevenue: totalRevenue[0]?.total || 0,
           pendingRestaurants,
           activeOrders,
+          deliveredOrdersCount,
+          collectedRevenue: collectedRevenue[0]?.total || 0,
         },
         recentActivity: {
           users: recentUsers,
@@ -784,7 +796,7 @@ router.put(
       }
 
       const { status } = req.body;
-      const order = await Order.findByIdAndUpdate(
+      let order = await Order.findByIdAndUpdate(
         req.params.id,
         { status },
         { new: true }
@@ -792,6 +804,18 @@ router.put(
 
       if (!order) {
         return res.status(404).json({ success: false, message: "Order not found" });
+      }
+
+      // 🔥 AUTO-ASSIGN RIDER if order just entered preparation phase
+      if (status === "preparing" || status === "ready") {
+        await autoAssignOrder(order._id);
+        // Refetch to get the latest status if it was auto-accepted
+        const freshOrder = await Order.findById(order._id);
+        if (freshOrder) {
+          order.status = freshOrder.status;
+          order.assignedDriver = freshOrder.assignedDriver;
+          order.timeline = freshOrder.timeline;
+        }
       }
 
       // 🏆 Award Loyalty Points if delivered
@@ -808,6 +832,12 @@ router.put(
           console.error("Loyalty Points Award Error:", loyaltyErr.message);
         }
       }
+
+      // Populate before sending back to frontend
+      order = await Order.findById(order._id)
+        .populate("customer", "name email phone")
+        .populate("restaurant", "name phone")
+        .populate("assignedDriver", "name phone");
 
       res.json({
         success: true,
@@ -870,8 +900,14 @@ router.get("/riders", adminAuth, async (req, res) => {
 // @access  Private (Admin only)
 router.get("/riders/available", adminAuth, async (req, res) => {
   try {
-    const riders = await User.find({ role: "rider", riderStatus: "available", isActive: true })
-      .select("name phone riderStatus");
+    const riders = await User.find({
+      role: "rider",
+      isActive: true,
+      $or: [
+        { riderStatus: "available" },
+        { riderStatus: "busy", activeOrderCount: { $lt: 3 } }
+      ]
+    }).select("name phone riderStatus activeOrderCount currentRestaurantPickup");
 
     res.json({
       success: true,
@@ -922,6 +958,8 @@ router.put(
 
       // 3. Update Rider Status
       rider.riderStatus = "busy";
+      rider.currentRestaurantPickup = order.restaurant;
+      rider.activeOrderCount = (rider.activeOrderCount || 0) + 1;
       await rider.save();
 
       // 4. Emit socket event for the rider
@@ -1008,6 +1046,43 @@ router.post(
     }
   }
 );
+
+// @route   POST /api/admin/riders/:id/collect-cash
+// @desc    Collect pending cash from a rider
+// @access  Private (Admin only)
+router.post("/riders/:id/collect-cash", adminAuth, async (req, res) => {
+  try {
+    const riderId = req.params.id;
+    const rider = await User.findOne({ _id: riderId, role: "rider" });
+
+    if (!rider) {
+      return res.status(404).json({ success: false, message: "Rider not found" });
+    }
+
+    const collectedAmount = rider.stats?.pendingCashToRemit || 0;
+
+    if (collectedAmount === 0) {
+      return res.status(400).json({ success: false, message: "No cash pending to collect" });
+    }
+
+    // Reset the pending cash to 0
+    rider.stats.pendingCashToRemit = 0;
+    await rider.save();
+
+    res.json({
+      success: true,
+      message: `Successfully collected Rs. ${collectedAmount} from ${rider.name}`,
+      data: {
+        riderId: rider._id,
+        collectedAmount,
+        remainingCash: 0
+      }
+    });
+  } catch (error) {
+    console.error("Collect cash error:", error);
+    res.status(500).json({ success: false, message: "Server error" });
+  }
+});
 
 // ==========================================
 // 🍔 NEW: MENU MANAGEMENT (Add/Update/Delete)

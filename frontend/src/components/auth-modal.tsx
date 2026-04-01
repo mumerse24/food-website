@@ -81,7 +81,7 @@ export function AuthModal({ isOpen, onClose, mode, onModeChange }: AuthModalProp
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="sm:max-w-md bg-background/95 backdrop-blur-sm border-border">
+      <DialogContent aria-describedby={undefined} className="sm:max-w-md bg-background/95 backdrop-blur-sm border-border">
         <DialogHeader>
           <DialogTitle className="text-2xl font-bold text-center bg-gradient-to-r from-amber-600 to-orange-600 bg-clip-text text-transparent">
             {mode === "signin" ? "Welcome Back!" : "Join FoodHub"}

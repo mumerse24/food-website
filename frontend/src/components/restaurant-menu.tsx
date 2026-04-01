@@ -7,6 +7,7 @@ import type { MenuItem, Filters } from "@/types"
 import { addToCartServer } from "@/store/slices/cartSlice"
 import { deleteMenuItem } from "@/store/slices/menuSlice" // Import the action
 import { Edit, Trash2 } from "lucide-react"
+import { DishDetailModal } from "./dish-detail-modal"
 
 interface RestaurantMenuProps {
   filters: Filters
@@ -18,8 +19,13 @@ export default function RestaurantMenu({ filters, onEdit }: RestaurantMenuProps)
   const cartState = useAppSelector((state) => state.cart)
   const user = useAppSelector((state) => state.auth.user) // Get current user
   const dispatch = useAppDispatch()
-  const [loadingItemId, setLoadingItemId] = useState<string | null>(null) // TRACK WHICH ITEM IS LOADING
+  
+  const [loadingItemId, setLoadingItemId] = useState<string | null>(null)
+  const [selectedDish, setSelectedDish] = useState<MenuItem | null>(null)
+  const [isDetailModalOpen, setIsDetailModalOpen] = useState(false)
+
   const isAdmin = user?.role === 'admin' || user?.role === 'superadmin'
+
   console.log("RestaurantMenu user check:", user);
 
 
@@ -214,6 +220,12 @@ export default function RestaurantMenu({ filters, onEdit }: RestaurantMenuProps)
           </div>
         )}
       </div>
+
+      <DishDetailModal 
+        dish={selectedDish}
+        isOpen={isDetailModalOpen}
+        onClose={() => setIsDetailModalOpen(false)}
+      />
     </>
   )
 
@@ -230,7 +242,11 @@ export default function RestaurantMenu({ filters, onEdit }: RestaurantMenuProps)
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.3 }}
         whileHover={{ y: -5 }}
-        className={`bg-white rounded-2xl shadow-lg overflow-hidden border ${isADeal ? 'border-amber-200 ring-1 ring-amber-100' : 'border-gray-100'} hover:shadow-xl transition-all duration-300 relative group`}
+        onClick={() => {
+            setSelectedDish(item);
+            setIsDetailModalOpen(true);
+        }}
+        className={`bg-white rounded-2xl shadow-lg overflow-hidden border ${isADeal ? 'border-amber-200 ring-1 ring-amber-100' : 'border-gray-100'} hover:shadow-xl transition-all duration-300 relative group cursor-pointer`}
       >
         {/* Image */}
         <div className="h-48 overflow-hidden relative bg-gray-100">
@@ -259,14 +275,14 @@ export default function RestaurantMenu({ filters, onEdit }: RestaurantMenuProps)
           {isAdmin && (
             <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-3">
               <button
-                onClick={() => onEdit?.(item)}
+                onClick={(e) => { e.stopPropagation(); onEdit?.(item); }}
                 className="p-2 bg-blue-500 hover:bg-blue-600 text-white rounded-full shadow-lg transition-transform hover:scale-110"
                 title="Edit Item"
               >
                 <Edit className="w-5 h-5" />
               </button>
               <button
-                onClick={() => itemId && handleDelete(itemId, item.name)}
+                onClick={(e) => { e.stopPropagation(); itemId && handleDelete(itemId, item.name); }}
                 className="p-2 bg-red-500 hover:bg-red-600 text-white rounded-full shadow-lg transition-transform hover:scale-110"
                 title="Delete Item"
               >
@@ -313,7 +329,7 @@ export default function RestaurantMenu({ filters, onEdit }: RestaurantMenuProps)
             </div>
 
             <button
-              onClick={() => handleAddToCart(item)}
+              onClick={(e) => { e.stopPropagation(); handleAddToCart(item); }}
               disabled={isAdding || cartState.isLoading}
               className={`
                 ${isADeal ? 'bg-amber-600 hover:bg-amber-700' : 'bg-amber-500 hover:bg-amber-600'}

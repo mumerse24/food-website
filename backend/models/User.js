@@ -37,6 +37,22 @@ const userSchema = new mongoose.Schema(
       enum: ["available", "busy", "offline"],
       default: "offline",
     },
+    stats: {
+      totalDeliveries: { type: Number, default: 0 },
+      totalEarnings: { type: Number, default: 0 },
+      pendingCashToRemit: { type: Number, default: 0 }
+    },
+    // 🔥 BATCH DELIVERY FIELDS 🔥
+    currentRestaurantPickup: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Restaurant",
+      default: null,
+    },
+    activeOrderCount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
     address: {
       street: String,
       city: String,
@@ -84,6 +100,20 @@ const userSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+    savedAddresses: [
+      {
+        name: { type: String, required: true },
+        address: { type: String, required: true },
+        city: String,
+        state: String,
+        zipCode: String,
+        coordinates: {
+          lat: Number,
+          lng: Number,
+        },
+        isDefault: { type: Boolean, default: false },
+      },
+    ],
   },
   {
     timestamps: true,

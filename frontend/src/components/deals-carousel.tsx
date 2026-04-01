@@ -32,7 +32,11 @@ export function DealsCarousel() {
         }
     }
 
+    const fetchedRef = useRef(false)
+
     useEffect(() => {
+        if (fetchedRef.current) return
+        fetchedRef.current = true
         fetchDeals()
     }, [])
 
@@ -103,45 +107,78 @@ export function DealsCarousel() {
                     <AnimatePresence mode="wait">
                         <motion.div
                             key={currentIndex}
-                            initial={{ opacity: 0, x: 100 }}
-                            animate={{ opacity: 1, x: 0 }}
-                            exit={{ opacity: 0, x: -100 }}
-                            transition={{ duration: 0.5, ease: "easeInOut" }}
-                            className="absolute inset-0 w-full h-full cursor-pointer"
+                            initial={{ opacity: 0, scale: 1.1, x: 20 }}
+                            animate={{ opacity: 1, scale: 1, x: 0 }}
+                            exit={{ opacity: 0, scale: 0.95, x: -20 }}
+                            transition={{ duration: 0.8, ease: "circOut" }}
+                            className="absolute inset-0 w-full h-full cursor-pointer group/item"
                             onClick={() => handleAddToCart(deals[currentIndex])}
                         >
-                            <img
+                            <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent z-10" />
+
+                            <motion.img
+                                initial={{ scale: 1.2 }}
+                                animate={{ scale: 1 }}
+                                transition={{ duration: 1.2, ease: "easeOut" }}
                                 src={getImageUrl(deals[currentIndex])}
                                 alt={deals[currentIndex].name}
-                                className="w-full h-full object-cover sm:object-fill"
+                                className="w-full h-full object-cover"
                             />
-                            
-                            {/* Hover Overlay for Cart info, completely optional if they bake it in image */}
-                            <div className="absolute inset-0 bg-black/40 opacity-0 group-hover/slider:opacity-100 transition-opacity flex flex-col items-center justify-center">
+
+                            {/* Info Overlay (Price and Name) */}
+                            <div className="absolute bottom-8 left-8 z-20 text-white max-w-lg">
+                                <motion.div
+                                    initial={{ opacity: 0, y: 20 }}
+                                    animate={{ opacity: 1, y: 0 }}
+                                    transition={{ delay: 0.3 }}
+                                >
+                                    <h3 className="text-3xl md:text-4xl font-black mb-2 drop-shadow-lg uppercase tracking-tighter">
+                                        {deals[currentIndex].name}
+                                    </h3>
+                                    <div className="flex items-center gap-4">
+                                        <div className="bg-amber-500 text-white px-6 py-2 rounded-full text-2xl font-black shadow-xl border-2 border-white/20">
+                                            Rs. {deals[currentIndex].price}
+                                        </div>
+                                        {deals[currentIndex].originalPrice && deals[currentIndex].originalPrice > deals[currentIndex].price && (
+                                            <div className="text-xl text-gray-300 line-through font-bold">
+                                                Rs. {deals[currentIndex].originalPrice}
+                                            </div>
+                                        )}
+                                    </div>
+                                </motion.div>
+                            </div>
+
+                            {/* Hover Overlay for Cart info */}
+                            <div className="absolute inset-0 bg-black/40 opacity-0 group-hover/item:opacity-100 transition-all duration-500 flex flex-col items-center justify-center z-30 backdrop-blur-[2px]">
                                 {addingToCartId === deals[currentIndex]._id ? (
-                                    <div className="bg-white text-gray-900 px-6 py-3 rounded-full font-bold shadow-lg flex items-center gap-2">
-                                        Adding to cart...
+                                    <div className="bg-white text-gray-900 px-8 py-4 rounded-full font-black shadow-2xl flex items-center gap-3 animate-pulse">
+                                        <div className="w-5 h-5 border-4 border-amber-600 border-t-transparent rounded-full animate-spin" />
+                                        ADDING TO CART...
                                     </div>
                                 ) : (
-                                    <div className="bg-amber-600 text-white px-8 py-4 rounded-full text-xl font-bold shadow-2xl flex items-center gap-2 transform hover:scale-105 transition-transform">
-                                        <ShoppingCart className="w-6 h-6" />
-                                        Click to Add to Cart
-                                    </div>
+                                    <motion.div
+                                        whileHover={{ scale: 1.1 }}
+                                        whileTap={{ scale: 0.9 }}
+                                        className="bg-amber-600 text-white px-10 py-5 rounded-full text-2xl font-black shadow-2xl flex items-center gap-3 transform transition-all border-4 border-white/30"
+                                    >
+                                        <ShoppingCart className="w-8 h-8" />
+                                        ORDER NOW
+                                    </motion.div>
                                 )}
                             </div>
 
-                            {/* Tags overlay in case the image itself doesn't have it */}
-                            <div className="absolute top-4 left-4 flex gap-2">
+                            {/* Tags overlay */}
+                            <div className="absolute top-6 left-6 flex gap-3 z-20">
                                 {deals[currentIndex].discountPercentage > 0 && (
-                                    <Badge className="bg-red-600 text-white px-4 py-2 text-sm font-bold shadow-lg flex items-center gap-2 border-none">
-                                        <Tag className="w-4 h-4" />
-                                        {deals[currentIndex].discountPercentage}% OFF
+                                    <Badge className="bg-red-600 text-white px-5 py-2 text-md font-black shadow-xl flex items-center gap-2 border-none">
+                                        <Tag className="w-5 h-5" />
+                                        SAVE {deals[currentIndex].discountPercentage}%
                                     </Badge>
                                 )}
                                 {deals[currentIndex].isFeatured && (
-                                    <Badge className="bg-amber-500 text-white px-4 py-2 text-sm font-bold shadow-lg flex items-center gap-2 border-none hover:bg-amber-600">
-                                        <Star className="w-4 h-4 fill-current" />
-                                        FEATURED
+                                    <Badge className="bg-amber-500 text-white px-5 py-2 text-md font-black shadow-xl flex items-center gap-2 border-none hover:bg-amber-600">
+                                        <Star className="w-5 h-5 fill-current" />
+                                        LIMITED TIME
                                     </Badge>
                                 )}
                             </div>

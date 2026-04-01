@@ -5,6 +5,7 @@ const Cart = require("../models/Cart")
 const Restaurant = require("../models/Restaurant")
 const MenuItem = require("../models/MenuItem")
 const { auth, restaurantAuth } = require("../middleware/auth")
+const routingService = require("../utils/routingService")
 
 const router = express.Router()
 
@@ -62,6 +63,8 @@ router.post(
         specialInstructions,
         tableNumber,
         paymentDetails,
+        usePoints = false,
+        pointsToRedeem = 0
       } = req.body
 
       console.log("Order body received for processing:", JSON.stringify(req.body, null, 2))
@@ -120,13 +123,40 @@ router.post(
         })
       }
 
+      // Loyalty Points Redemption Logic
+      let pointsDiscount = 0;
+      if (usePoints && pointsToRedeem >= 100) {
+        const User = require("../models/User");
+        const user = await User.findById(req.user.id);
+
+        if (!user || user.loyaltyPoints < pointsToRedeem) {
+          return res.status(400).json({
+            success: false,
+            message: `Insufficient loyalty points. You have ${user?.loyaltyPoints || 0} points.`
+          });
+        }
+
+        // Rule: 100 points = 3% discount
+        const discountPercentage = (Math.floor(pointsToRedeem / 100)) * 0.03;
+        pointsDiscount = Math.round(subtotal * discountPercentage);
+
+        // Deduct points
+        user.loyaltyPoints -= Math.floor(pointsToRedeem / 100) * 100;
+        await user.save();
+        console.log(`✨ Redeemed ${pointsToRedeem} points for Rs. ${pointsDiscount} discount`);
+      }
+
       // Calculate pricing
-      const deliveryFee = orderType === "delivery" ? (Number(restaurant.deliveryInfo?.deliveryFee) || 0) : 0
+      // Calculate pricing
+      const restaurantDeliveryFee = Number(restaurant.deliveryInfo?.deliveryFee) || 0
+      // If order is delivery but fee is 0, default to 150 (making testing and riders happy)
+      const deliveryFee = orderType === "delivery" ? (restaurantDeliveryFee > 0 ? restaurantDeliveryFee : 150) : 0
+
       const serviceFee = Math.round(subtotal * 0.05) // 5% service fee
       const tax = Math.round(subtotal * 0.08) // 8% tax
-      const total = subtotal + deliveryFee + serviceFee + tax
+      const total = subtotal + deliveryFee + serviceFee + tax - pointsDiscount
 
-      console.log("Pricing details computed:", { subtotal, deliveryFee, serviceFee, tax, total })
+      console.log("Pricing details computed:", { subtotal, deliveryFee, serviceFee, tax, pointsDiscount, total })
 
       // Check minimum order requirement
       const minOrder = Number(restaurant.deliveryInfo?.minimumOrder) || 0
@@ -152,6 +182,7 @@ router.post(
           deliveryFee,
           serviceFee,
           tax,
+          discount: pointsDiscount,
           total,
         },
         deliveryAddress: {
@@ -181,6 +212,33 @@ router.post(
 
       await order.save()
       console.log("New order saved ID:", order._id)
+
+      // ✅ Emit 'newOrder' event via Socket.IO for real-time dashboard updates
+      try {
+        const { getIO } = require("../utils/socket")
+        const io = getIO()
+        // We populate it so the admin/restaurant dashboards get the full data
+        const populatedForSocket = await Order.findById(order._id)
+          .populate("customer", "name email phone")
+          .populate("restaurant", "name phone address images.logo")
+          .populate("items.menuItem", "name images")
+
+        io.emit("newOrder", populatedForSocket)
+        console.log(`🔌 Emitted 'newOrder' event for ${order._id}`)
+      } catch (socketErr) {
+        console.error("Socket emit newOrder error:", socketErr.message)
+      }
+
+      // 🔥 2. AUTO-ASSIGN RIDER (if delivery)
+      if (orderType === "delivery") {
+        try {
+          const { autoAssignOrder } = require("../utils/riderAutomation")
+          await autoAssignOrder(order._id)
+          console.log(`🤖 Auto-assignment triggered for order ${order._id}`)
+        } catch (autoErr) {
+          console.error("❌ Auto-assignment error:", autoErr.message)
+        }
+      }
 
       // ✅ 3. Send Notification to Admin
       try {
@@ -334,7 +392,7 @@ router.get("/:id", auth, async (req, res) => {
       .populate("customer", "name email phone")
       .populate("restaurant", "name phone address images.logo operatingHours")
       .populate("items.menuItem", "name images description")
-      .populate("assignedDriver", "name phone")
+      .populate("assignedDriver", "name phone currentLocation")
 
     if (!order) {
       return res.status(404).json({
@@ -344,10 +402,11 @@ router.get("/:id", auth, async (req, res) => {
     }
 
     // Check if user owns this order or is restaurant owner/admin
-    const restaurant = await Restaurant.findById(order.restaurant._id)
-    const isOwner = order.customer._id.toString() === req.user.id
-    const isRestaurantOwner = restaurant && restaurant.owner.toString() === req.user.id
-    const isAdmin = req.user.role === "admin"
+    const restaurantId = order.restaurant ? (order.restaurant._id || order.restaurant) : null;
+    const restaurant = restaurantId ? await Restaurant.findById(restaurantId) : null;
+    const isOwner = order.customer && order.customer._id ? order.customer._id.toString() === req.user.id : false;
+    const isRestaurantOwner = restaurant && restaurant.owner ? restaurant.owner.toString() === req.user.id : false;
+    const isAdmin = req.user.role === "admin";
 
     if (!isOwner && !isRestaurantOwner && !isAdmin) {
       return res.status(403).json({
@@ -366,6 +425,53 @@ router.get("/:id", auth, async (req, res) => {
       success: false,
       message: "Server error",
     })
+  }
+})
+
+// @route   GET /api/orders/:id/route
+// @desc    Get route polyline for an order
+// @access  Private
+router.get("/:id/route", auth, async (req, res) => {
+  try {
+    const order = await Order.findById(req.params.id)
+      .populate("restaurant", "address")
+
+    if (!order) {
+      return res.status(404).json({ success: false, message: "Order not found" })
+    }
+
+    const start = order.restaurant.address.coordinates
+    const end = order.deliveryAddress.coordinates
+
+    if (!start || !end || !start.lat || !start.lng || !end.lat || !end.lng) {
+      return res.status(400).json({ success: false, message: "Insufficient address coordinates for routing" })
+    }
+
+    const routeData = await routingService.getRoute(start, end)
+
+    if (!routeData || !routeData.trip || !routeData.trip.legs) {
+      return res.json({
+        success: false,
+        message: "Routing service unavailable. Basic tracking active."
+      })
+    }
+
+    // Valhalla returns 'shape' which is the encoded polyline
+    const encodedPolyline = routeData.trip.legs[0].shape
+    const coordinates = routingService.decodePolyline(encodedPolyline)
+
+    res.json({
+      success: true,
+      data: {
+        polyline: coordinates,
+        distance: routeData.trip.summary.length,
+        duration: routeData.trip.summary.time,
+        units: routeData.trip.summary.units
+      }
+    })
+  } catch (error) {
+    console.error("Get order route error:", error.message)
+    res.status(500).json({ success: false, message: "Routing failed: " + error.message })
   }
 })
 
@@ -426,6 +532,19 @@ router.put(
 
       await order.save()
 
+      // 🔥 AUTO-ASSIGN RIDER if order just entered preparation phase
+      if (status === "preparing" || status === "ready") {
+        const { autoAssignOrder } = require("../utils/riderAutomation");
+        await autoAssignOrder(order._id);
+        // Refetch to get the latest status if it was auto-accepted
+        const freshOrder = await Order.findById(order._id);
+        if (freshOrder) {
+          order.status = freshOrder.status;
+          order.assignedDriver = freshOrder.assignedDriver;
+          order.timeline = freshOrder.timeline;
+        }
+      }
+
       // 🏆 Award Loyalty Points if delivered
       if (status === "delivered") {
         try {
@@ -442,10 +561,15 @@ router.put(
         }
       }
 
+      const populatedOrder = await Order.findById(order._id)
+        .populate("customer", "name email phone")
+        .populate("restaurant", "name phone")
+        .populate("assignedDriver", "name phone");
+
       res.json({
         success: true,
         message: "Order status updated successfully",
-        data: order,
+        data: populatedOrder,
       })
     } catch (error) {
       console.error("Update order status error:", error)

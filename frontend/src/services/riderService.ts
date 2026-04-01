@@ -29,6 +29,11 @@ export const riderService = {
         return response.data
     },
 
+    notifyArrival: async (orderId: string) => {
+        const response = await api.post(`/rider/orders/${orderId}/notify-arrival`)
+        return response.data
+    },
+
     // ============ History ============
     getHistory: async (page = 1, limit = 20) => {
         const response = await api.get("/rider/history", { params: { page, limit } })

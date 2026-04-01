@@ -322,7 +322,7 @@ router.post(
   [
     body("restaurant").isMongoId().withMessage("Valid restaurant ID is required"),
     body("name").trim().isLength({ min: 2, max: 100 }),
-    body("description").trim().isLength({ min: 10, max: 300 }),
+    body("description").trim().isLength({ min: 10, max: 1000 }),
     body("category").notEmpty(),
     body("price").isFloat({ min: 0 }),
     body("images").isArray({ min: 1 }),

@@ -13,6 +13,8 @@ interface OrderBillProps {
 }
 
 export const OrderBill: React.FC<OrderBillProps> = ({ order }) => {
+    if (!order) return null;
+
     const formatPrice = (amount: number) => {
         return new Intl.NumberFormat('en-PK', {
             style: 'currency',
@@ -49,11 +51,11 @@ export const OrderBill: React.FC<OrderBillProps> = ({ order }) => {
                     <p className="text-gray-500 font-mono text-sm">Order ID: #{order.orderNumber || order._id}</p>
                 </div>
                 <div className="text-right">
-                    <Badge className={getStatusColor(order.status)}>
-                        {order.status.toUpperCase()}
+                    <Badge className={getStatusColor(order.status || "")}>
+                        {(order.status || "Unknown").toUpperCase()}
                     </Badge>
                     <p className="text-xs text-gray-400 mt-2">
-                        {format(new Date(order.createdAt), "MMM dd, yyyy • h:mm a")}
+                        {order.createdAt ? format(new Date(order.createdAt), "MMM dd, yyyy • h:mm a") : "N/A"}
                     </p>
                 </div>
             </div>
@@ -67,7 +69,7 @@ export const OrderBill: React.FC<OrderBillProps> = ({ order }) => {
                         </h3>
                         <div className="space-y-1">
                             <p className="font-semibold text-gray-900">
-                                {order.contactInfo?.fullName || (typeof order.customer === 'object' ? order.customer.name : 'Customer')}
+                                {order.contactInfo?.fullName || (order.customer && typeof order.customer === 'object' ? order.customer.name : 'Customer')}
                             </p>
                             <p className="text-sm text-gray-600 flex items-center gap-2">
                                 <Phone className="w-3 h-3" /> {order.contactInfo?.phone}
@@ -104,15 +106,15 @@ export const OrderBill: React.FC<OrderBillProps> = ({ order }) => {
                         <div className="space-y-1 text-sm text-gray-600">
                             <p className="flex justify-between">
                                 <span>Restaurant:</span>
-                                <span className="font-medium text-gray-900">{typeof order.restaurant === 'object' ? order.restaurant.name : 'Restaurant'}</span>
+                                <span className="font-medium text-gray-900">{order.restaurant && typeof order.restaurant === 'object' ? order.restaurant.name : 'Restaurant'}</span>
                             </p>
                             <p className="flex justify-between">
                                 <span>Order Type:</span>
-                                <span className="capitalize">{order.orderType}</span>
+                                <span className="capitalize">{order.orderType || "N/A"}</span>
                             </p>
                             <p className="flex justify-between">
                                 <span>Date:</span>
-                                <span>{format(new Date(order.createdAt), "MMM dd, yyyy")}</span>
+                                <span>{order.createdAt ? format(new Date(order.createdAt), "MMM dd, yyyy") : "N/A"}</span>
                             </p>
                         </div>
                     </div>
@@ -141,20 +143,20 @@ export const OrderBill: React.FC<OrderBillProps> = ({ order }) => {
             <div className="mb-6 mb-8">
                 <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-4">Ordered Items</h3>
                 <div className="space-y-3">
-                    {order.items.map((item, idx) => (
+                    {(order.items || []).map((item, idx) => (
                         <div key={idx} className="flex justify-between items-start py-2">
                             <div className="flex gap-3">
                                 <div className="w-8 h-8 rounded bg-amber-50 text-amber-600 flex items-center justify-center font-bold text-xs shrink-0">
-                                    {item.quantity}x
+                                    {item?.quantity || 1}x
                                 </div>
                                 <div>
-                                    <p className="font-medium text-gray-900">{item.name}</p>
-                                    {item.specialInstructions && (
+                                    <p className="font-medium text-gray-900">{item?.name || "Item"}</p>
+                                    {item?.specialInstructions && (
                                         <p className="text-xs text-gray-500 italic">Note: {item.specialInstructions}</p>
                                     )}
                                 </div>
                             </div>
-                            <p className="font-semibold text-gray-900">{formatPrice(item.itemTotal)}</p>
+                            <p className="font-semibold text-gray-900">{formatPrice(item?.itemTotal || 0)}</p>
                         </div>
                     ))}
                 </div>
@@ -166,32 +168,32 @@ export const OrderBill: React.FC<OrderBillProps> = ({ order }) => {
             <div className="space-y-3 max-w-[250px] ml-auto">
                 <div className="flex justify-between text-sm text-gray-600">
                     <span>Subtotal</span>
-                    <span>{formatPrice(order.pricing.subtotal)}</span>
+                    <span>{formatPrice(order.pricing?.subtotal || 0)}</span>
                 </div>
                 <div className="flex justify-between text-sm text-gray-600">
                     <span>Delivery Fee</span>
-                    <span>{formatPrice(order.pricing.deliveryFee)}</span>
+                    <span>{formatPrice(order.pricing?.deliveryFee || 0)}</span>
                 </div>
                 <div className="flex justify-between text-sm text-gray-600">
                     <span>Service Fee</span>
-                    <span>{formatPrice(order.pricing.serviceFee)}</span>
+                    <span>{formatPrice(order.pricing?.serviceFee || 0)}</span>
                 </div>
-                {order.pricing.tax > 0 && (
+                {(order.pricing?.tax || 0) > 0 && (
                     <div className="flex justify-between text-sm text-gray-600">
                         <span>Tax</span>
-                        <span>{formatPrice(order.pricing.tax)}</span>
+                        <span>{formatPrice(order.pricing?.tax || 0)}</span>
                     </div>
                 )}
-                {order.pricing.discount > 0 && (
+                {(order.pricing?.discount || 0) > 0 && (
                     <div className="flex justify-between text-sm text-green-600 font-medium">
                         <span>Discount</span>
-                        <span>-{formatPrice(order.pricing.discount)}</span>
+                        <span>-{formatPrice(order.pricing?.discount || 0)}</span>
                     </div>
                 )}
                 <Separator className="my-2" />
                 <div className="flex justify-between text-lg font-bold text-gray-900">
                     <span>Total</span>
-                    <span className="text-amber-600">{formatPrice(order.pricing.total)}</span>
+                    <span className="text-amber-600">{formatPrice(order.pricing?.total || 0)}</span>
                 </div>
             </div>
 

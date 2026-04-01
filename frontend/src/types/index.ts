@@ -9,6 +9,23 @@ export interface User {
   riderStatus?: "available" | "busy" | "offline"
   createdAt: string
   updatedAt?: string
+  loyaltyPoints?: number
+  activeOrderCount?: number
+  stats?: {
+    totalDeliveries: number
+    totalEarnings: number
+    pendingCashToRemit: number
+  }
+  savedAddresses?: Array<{
+    _id: string
+    name: string
+    address: string
+    city?: string
+    state?: string
+    zipCode?: string
+    coordinates?: { lat: number; lng: number }
+    isDefault?: boolean
+  }>
 }
 
 export interface Restaurant {
@@ -185,4 +202,28 @@ export interface ApiError {
   message: string
   status: number
   errors?: any[]
+}
+
+export interface Review {
+  _id: string
+  user: string | User
+  userName: string
+  menuItem: string
+  rating: number
+  comment: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface Feedback {
+  _id: string
+  user?: string | User
+  name: string
+  email: string
+  phone?: string
+  subject: "General Inquiry" | "Restaurant Partnership" | "Technical Support" | "Delivery Issue" | "Feedback" | "Complaint"
+  message: string
+  status: "Pending" | "Reviewed" | "Resolved"
+  createdAt: string
+  updatedAt: string
 }

@@ -116,7 +116,7 @@ router.post(
       }
 
       // Verify restaurant is active
-     
+
 
       let cart = await Cart.findOne({ user: req.user.id })
 
@@ -308,5 +308,64 @@ router.delete("/clear", auth, async (req, res) => {
     })
   }
 })
+
+// @route   POST /api/cart/sync
+// @desc    Sync cart from local storage to server
+// @access  Private
+router.post("/sync", auth, async (req, res) => {
+  try {
+    const { items } = req.body;
+
+    if (!Array.isArray(items)) {
+      return res.status(400).json({ success: false, message: "Items array is required" });
+    }
+
+    let cart = await Cart.findOne({ user: req.user.id });
+
+    if (items.length === 0) {
+      if (cart) {
+        cart.items = [];
+        cart.restaurant = null;
+        await cart.save();
+      }
+      return res.json({ success: true, data: [] });
+    }
+
+    const firstItem = items[0];
+    const restaurantId = typeof firstItem.menuItem.restaurant === 'object' ? firstItem.menuItem.restaurant._id : firstItem.menuItem.restaurant;
+
+    if (!cart) {
+      cart = new Cart({
+        user: req.user.id,
+        restaurant: restaurantId,
+        items: []
+      });
+    } else {
+      cart.restaurant = restaurantId;
+    }
+
+    cart.items = items.map(item => ({
+      menuItem: item.menuItem._id,
+      quantity: item.quantity,
+      customizations: item.selectedCustomizations || [],
+      specialInstructions: item.specialInstructions || ""
+    }));
+
+    await cart.save();
+
+    const updatedCart = await Cart.findById(cart._id)
+      .populate("restaurant", "name images.logo deliveryInfo")
+      .populate("items.menuItem", "name price images isAvailable");
+
+    res.json({
+      success: true,
+      message: "Cart synced successfully",
+      data: updatedCart.items
+    });
+  } catch (error) {
+    console.error("Sync cart error:", error);
+    res.status(500).json({ success: false, message: "Server error during cart sync" });
+  }
+});
 
 module.exports = router

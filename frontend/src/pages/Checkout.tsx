@@ -1,9 +1,10 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import { useNavigate } from "react-router-dom"
 import { useAppSelector, useAppDispatch } from "@/store/hooks"
 import { clearCart, clearCartServer } from "@/store/slices/cartSlice"
+import { getProfile } from "@/store/slices/authSlice"
 import { toast } from "sonner"
 import { ArrowLeft, CreditCard, Wallet, MapPin, CheckCircle, Bike, ShoppingBag, UtensilsCrossed, Smartphone, Send } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -13,11 +14,43 @@ import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }
 import { Separator } from "@/components/ui/separator"
 import api from "@/services/api"
 
+
 export default function CheckoutPage() {
   const navigate = useNavigate()
   const dispatch = useAppDispatch()
   const cart = useAppSelector((state) => state.cart)
+  const { user } = useAppSelector((state) => state.auth)
   const [loading, setLoading] = useState(false)
+
+  // Loyalty Points State
+  const [pointsToRedeem, setPointsToRedeem] = useState(0)
+  const availablePoints = user?.loyaltyPoints || 0
+  const [saveAddress, setSaveAddress] = useState(false)
+  const [addressName, setAddressName] = useState("")
+
+  useEffect(() => {
+    dispatch(getProfile())
+
+    // Auto-fetch location if available
+    if (navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          setFormData(prev => ({
+            ...prev,
+            coordinates: {
+              lat: position.coords.latitude,
+              lng: position.coords.longitude
+            }
+          }))
+          console.log("📍 Captured exact coordinates:", position.coords.latitude, position.coords.longitude)
+        },
+        (error) => {
+          console.log("Geolocation info:", error.message)
+        }
+      )
+    }
+  }, [dispatch])
+
 
   // Form state
   // OLD (replace with this):
@@ -37,6 +70,7 @@ export default function CheckoutPage() {
     cvv: "",
     cardName: "",
     tableNumber: "", // For Dine-in
+    coordinates: null as { lat: number; lng: number } | null,
   })
 
   // Order type options
@@ -85,16 +119,17 @@ export default function CheckoutPage() {
   // Calculate totals
   const calculateTotals = () => {
     const subtotal = cart.totalAmount
-    const tax = subtotal * 0.15
+    const tax = 0
     const deliveryFee = formData.orderType === "delivery" ? 150.00 : 0
-    const discount = subtotal > 1000 ? 100 : 0
+    const autoDiscount = subtotal > 1000 ? 100 : 0
+    const loyaltyDiscount = subtotal * (Math.floor(pointsToRedeem / 100) * 0.03)
 
     return {
       subtotal: Number(subtotal.toFixed(2)),
       tax: Number(tax.toFixed(2)),
       deliveryFee: Number(deliveryFee.toFixed(2)),
-      discount: Number(discount.toFixed(2)),
-      total: Number((subtotal + tax + deliveryFee - discount).toFixed(2))
+      discount: Number((autoDiscount + loyaltyDiscount).toFixed(2)),
+      total: Number((subtotal + tax + deliveryFee - autoDiscount - loyaltyDiscount).toFixed(2))
     }
   }
 
@@ -195,8 +230,9 @@ export default function CheckoutPage() {
         deliveryAddress: {
           street: formData.address,
           city: formData.city,
-          state: "N/A", // Default or extract if available
-          zipCode: "N/A" // Default or extract if available
+          state: "N/A",
+          zipCode: "N/A",
+          coordinates: formData.coordinates
         },
         contactInfo: {
           phone: formData.phone,
@@ -215,15 +251,35 @@ export default function CheckoutPage() {
           mobileNumber: formData.mobileNumber,
           cardNumber: formData.cardNumber.replace(/\s/g, '').slice(-4), // Masked
           cardName: formData.cardName
-        }
+        },
+        usePoints: pointsToRedeem > 0,
+        pointsToRedeem: pointsToRedeem
       })
 
       if (response.data.success) {
+        // ✅ 4. Optionally Save Address for long term
+        if (saveAddress && addressName) {
+          try {
+            await api.post("/auth/saved-addresses", {
+              name: addressName,
+              address: formData.address,
+              city: formData.city,
+              coordinates: formData.coordinates
+            })
+            console.log("📍 Long-term address saved successfully")
+          } catch (saveErr) {
+            console.error("Failed to save address for long term:", saveErr)
+          }
+        }
+
         // Clear cart after successful order
         await dispatch(clearCartServer()).unwrap()
         dispatch(clearCart())
 
         toast.success("🎉 Order placed successfully!")
+
+        // ✅ Refresh profile to update loyalty points/name
+        await dispatch(getProfile() as any).unwrap()
 
         // Redirect to order confirmation
         navigate("/order-confirmation", {
@@ -354,6 +410,36 @@ export default function CheckoutPage() {
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
+                {/* Saved Addresses Quick Select */}
+                {formData.orderType === "delivery" && user?.savedAddresses && user.savedAddresses.length > 0 && (
+                  <div className="pb-4">
+                    <p className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-3">Saved Locations</p>
+                    <div className="flex flex-wrap gap-2">
+                      {user.savedAddresses.map((addr: any) => (
+                        <Button
+                          key={addr._id}
+                          variant="outline"
+                          size="sm"
+                          className={`rounded-full border-slate-200 hover:border-amber-500 hover:bg-amber-50 transition-all ${formData.address === addr.address ? 'border-amber-500 bg-amber-50 text-amber-700 ring-1 ring-amber-500' : ''
+                            }`}
+                          onClick={() => {
+                            setFormData(prev => ({
+                              ...prev,
+                              address: addr.address,
+                              city: addr.city || prev.city,
+                              coordinates: addr.coordinates || prev.coordinates
+                            }))
+                            setAddressName(addr.name)
+                          }}
+                        >
+                          <MapPin className="w-3 h-3 mr-1 text-amber-500" />
+                          {addr.name}
+                        </Button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 <div className="grid md:grid-cols-2 gap-4">
                   <div className="space-y-2">
                     <Label htmlFor="fullName">Full Name *</Label>
@@ -383,6 +469,7 @@ export default function CheckoutPage() {
                   <>
                     <div className="space-y-2">
                       <Label htmlFor="address">Delivery Address *</Label>
+
                       <textarea
                         id="address"
                         name="address"
@@ -390,7 +477,7 @@ export default function CheckoutPage() {
                         value={formData.address}
                         onChange={handleInputChange}
                         rows={3}
-                        className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-transparent"
+                        className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-transparent mt-4"
                         required
                       />
                     </div>
@@ -435,6 +522,19 @@ export default function CheckoutPage() {
                         rows={2}
                         className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-transparent"
                       />
+                    </div>
+
+                    <div className="flex items-center gap-2 pt-2 pb-4">
+                      <input
+                        type="checkbox"
+                        id="saveAddress"
+                        checked={saveAddress}
+                        onChange={(e) => setSaveAddress(e.target.checked)}
+                        className="w-4 h-4 rounded border-gray-300 text-amber-600 focus:ring-amber-500"
+                      />
+                      <Label htmlFor="saveAddress" className="text-sm font-semibold text-gray-700 cursor-pointer">
+                        Save this location for future orders
+                      </Label>
                     </div>
                   </>
                 )}
@@ -615,10 +715,32 @@ export default function CheckoutPage() {
                     <span className="text-gray-600">Subtotal</span>
                     <span>Rs. {totals.subtotal.toFixed(2)}</span>
                   </div>
-                  <div className="flex justify-between text-sm">
-                    <span className="text-gray-600">Tax (15%)</span>
-                    <span>Rs. {totals.tax.toFixed(2)}</span>
-                  </div>
+                  {availablePoints > 0 && (
+                    <div className="flex justify-between items-center text-sm py-1">
+                      <div className="flex flex-col gap-1">
+                        <span className="text-gray-600 font-medium">Use DinePoints</span>
+                        <span className="text-[10px] text-amber-600">Bal: {availablePoints} Pts</span>
+                      </div>
+                      {availablePoints >= 100 ? (
+                        <select
+                          className="text-xs border rounded-md p-1.5 border-amber-200 bg-amber-50 text-amber-900 focus:ring-amber-500 focus:border-amber-500 font-medium max-w-[140px] cursor-pointer"
+                          value={pointsToRedeem}
+                          onChange={(e) => setPointsToRedeem(Number(e.target.value))}
+                        >
+                          <option value={0}>Don't use points</option>
+                          {Array.from({ length: Math.floor(availablePoints / 100) }, (_, i) => (i + 1) * 100).map(pts => (
+                            <option key={pts} value={pts}>
+                              {pts} Pts (-Rs. {(totals.subtotal * (pts / 100) * 0.03).toFixed(2)})
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <span className="text-[10px] text-gray-500 italic max-w-[120px] text-right leading-tight">
+                          Need {100 - (availablePoints % 100)} more Pts for 3% discount
+                        </span>
+                      )}
+                    </div>
+                  )}
                   <div className="flex justify-between text-sm">
                     <span className="text-gray-600">Delivery Fee</span>
                     <span>Rs. {totals.deliveryFee.toFixed(2)}</span>

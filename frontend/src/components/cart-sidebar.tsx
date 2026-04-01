@@ -172,7 +172,7 @@ export function CartSidebar() {
                   <div key={item.menuItem._id} className="flex gap-3 p-3 border rounded-lg bg-card">
                     <div className="w-16 h-16 flex-shrink-0">
                       <img
-                        src={item.menuItem.image || "/placeholder.svg"}
+                        src={(item.menuItem.images && item.menuItem.images.length > 0) ? item.menuItem.images[0] : "/placeholder.svg"}
                         alt={item.menuItem.name}
                         className="w-full h-full object-cover rounded"
                       />

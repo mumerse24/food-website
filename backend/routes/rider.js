@@ -5,6 +5,7 @@ const Order = require("../models/Order")
 const User = require("../models/User")
 const { auth } = require("../middleware/auth")
 const { getIO } = require("../utils/socket")
+const routingService = require("../utils/routingService")
 
 // Middleware to ensure user is a rider
 const riderAuth = (req, res, next) => {
@@ -82,6 +83,7 @@ router.get("/profile", async (req, res) => {
 
         const totalDeliveries = deliveredOrders.length
         const totalEarnings = deliveredOrders.reduce((sum, o) => sum + (o.pricing?.deliveryFee || 0), 0)
+        const totalCollected = deliveredOrders.reduce((sum, o) => sum + (o.pricing?.total || 0), 0)
 
         res.json({
             success: true,
@@ -89,7 +91,9 @@ router.get("/profile", async (req, res) => {
                 ...rider.toObject(),
                 stats: {
                     totalDeliveries,
-                    totalEarnings
+                    totalEarnings,
+                    totalCollected,
+                    pendingCashToRemit: rider.stats?.pendingCashToRemit || 0
                 }
             }
         })
@@ -211,7 +215,7 @@ router.put(
             const populatedOrder = await Order.findById(order._id)
                 .populate("customer", "name phone email")
                 .populate("restaurant", "name phone")
-                .populate("assignedDriver", "name phone")
+                .populate("assignedDriver", "name phone currentLocation")
                 .lean()
 
             // Broadcast the update via WebSockets
@@ -221,9 +225,38 @@ router.put(
                 console.error("Socket emit error on order status update:", err.message)
             }
 
-            // If delivered/cancelled, make rider available again
+            // If delivered/cancelled, track batch capacity
             if (["delivered", "cancelled"].includes(status)) {
-                await User.findByIdAndUpdate(req.user.id, { riderStatus: "available" })
+                const updateQuery = { $inc: { activeOrderCount: -1 } };
+
+                // Track cash collection
+                if (status === "delivered" && order.paymentInfo?.method === "Cash" && order.paymentInfo?.status === "pending") {
+                    updateQuery.$inc["stats.pendingCashToRemit"] = order.pricing?.total || 0;
+                }
+
+                // Increment total deliveries and earnings
+                if (status === "delivered") {
+                    updateQuery.$inc["stats.totalDeliveries"] = 1;
+                    updateQuery.$inc["stats.totalEarnings"] = order.pricing?.deliveryFee || 0;
+                }
+
+                const updatedRider = await User.findByIdAndUpdate(
+                    req.user.id,
+                    updateQuery,
+                    { new: true }
+                );
+
+                let finalStatus = updatedRider.riderStatus;
+
+                // Make available only if ALL active orders in this batch are completed
+                if (updatedRider.activeOrderCount <= 0) {
+                    finalStatus = "available";
+                    await User.findByIdAndUpdate(req.user.id, {
+                        riderStatus: "available",
+                        currentRestaurantPickup: null,
+                        activeOrderCount: 0 // Safety boundaries
+                    });
+                }
 
                 // 🏆 Award Loyalty Points if delivered
                 if (status === "delivered") {
@@ -240,11 +273,12 @@ router.put(
                     }
                 }
 
-                // Emit availability change
+                // Emit rider state change
                 try {
                     getIO().emit("riderStatusUpdated", {
                         riderId: req.user.id,
-                        status: "available"
+                        status: finalStatus,
+                        activeOrderCount: Math.max(0, updatedRider.activeOrderCount)
                     })
                 } catch (err) {
                     console.error("Socket emit error on auto-available:", err.message)
@@ -263,52 +297,86 @@ router.put(
     }
 )
 
-// @route   PUT /api/rider/location
-// @desc    Update rider's live location
+// @route   POST /api/rider/orders/:id/notify-arrival
+// @desc    Notify customer that the rider has arrived
 // @access  Private (Rider only)
-router.put(
-    "/location",
-    [
-        body("lat").isFloat({ min: -90, max: 90 }).withMessage("Invalid latitude"),
-        body("lng").isFloat({ min: -180, max: 180 }).withMessage("Invalid longitude"),
-        body("orderId").optional().isMongoId().withMessage("Invalid order ID")
-    ],
-    async (req, res) => {
-        try {
-            const errors = validationResult(req)
-            if (!errors.isEmpty()) return res.status(400).json({ success: false, errors: errors.array() })
+router.post("/orders/:id/notify-arrival", async (req, res) => {
+    try {
+        const order = await Order.findOne({ _id: req.params.id, assignedDriver: req.user.id })
+            .populate("customer")
+            .populate("restaurant", "name");
 
-            const { lat, lng, orderId } = req.body
-            const riderId = req.user.id
-
-            await User.findByIdAndUpdate(riderId, {
-                currentLocation: {
-                    lat,
-                    lng,
-                    updatedAt: new Date()
-                }
-            })
-
-            // Broadcast location to anyone tracking this rider/order
-            try {
-                const io = getIO()
-                io.emit("riderLocationUpdate", {
-                    riderId,
-                    orderId,
-                    lat,
-                    lng,
-                    timestamp: new Date()
-                })
-            } catch (socketErr) {
-                console.error("Socket broadcast error:", socketErr.message)
-            }
-
-            res.json({ success: true, message: "Location updated" })
-        } catch (error) {
-            console.error("Update location error:", error)
-            res.status(500).json({ success: false, message: "Server error" })
+        if (!order) {
+            return res.status(404).json({ success: false, message: "Order not found or not assigned to you" })
         }
+
+        if (!["out_for_delivery", "on_the_way"].includes(order.status)) {
+            return res.status(400).json({ success: false, message: "Order must be out for delivery to notify arrival." })
+        }
+
+        const customer = order.customer;
+
+        // 1. Send FCM Notification (if token exists)
+        if (customer && customer.fcmTokens && customer.fcmTokens.length > 0) {
+            try {
+                const admin = require("firebase-admin")
+                const response = await admin.messaging().sendEachForMulticast({
+                    tokens: customer.fcmTokens,
+                    notification: {
+                        title: "🚚 Rider has arrived!",
+                        body: `Your rider for ${order.restaurant?.name || 'your order'} is waiting outside.`,
+                        sound: "default"
+                    },
+                    data: {
+                        orderId: order._id.toString(),
+                        type: "RIDER_ARRIVED"
+                    },
+                    // Send default sound for both platforms
+                    android: {
+                        notification: {
+                            sound: "default",
+                            channelId: "arrival_channel" // Ensure channel is created on frontend
+                        }
+                    },
+                    apns: {
+                        payload: {
+                            aps: {
+                                sound: "default"
+                            }
+                        }
+                    }
+                })
+                console.log(`✅ notifyArrival FCM Broadcast Result: ${response.successCount} success, ${response.failureCount} failure`)
+            } catch (notifyErr) {
+                console.error("❌ notifyArrival notification error:", notifyErr.message)
+            }
+        } else {
+            console.warn("⚠️ No FCM tokens found for customer, push notification skipped.")
+        }
+
+        // 2. Add an optional timeline note
+        order.timeline.push({
+            status: order.status,
+            timestamp: new Date(),
+            note: "Rider has arrived and notified the customer"
+        })
+        await order.save()
+
+        // 3. Emit Socket event immediately
+        try {
+            getIO().emit("riderArrived", { orderId: order._id.toString() });
+        } catch (err) {
+            console.error("Socket emit error on Rider Arrival:", err.message)
+        }
+
+        res.json({
+            success: true,
+            message: "Arrival notification sent!"
+        })
+    } catch (error) {
+        console.error("Notify arrival error:", error)
+        res.status(500).json({ success: false, message: "Server error" })
     }
-)
+})
 
 module.exports = router

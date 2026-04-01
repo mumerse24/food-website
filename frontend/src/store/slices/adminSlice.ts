@@ -63,6 +63,8 @@ interface AdminStatsResponse {
       totalRevenue: number
       pendingRestaurants: number
       activeOrders: number
+      collectedRevenue: number
+      deliveredOrdersCount: number
     }
     recentActivity: {
       users: User[]
@@ -116,6 +118,7 @@ interface AdminState {
     limit: number
   }
   feedback: FeedbackResponse['data'] | null // ✅ NEW: Feedback stats
+  complaints: any[] // ✅ NEW: User complaints from contact form
 }
 
 const initialState: AdminState = {
@@ -143,11 +146,48 @@ const initialState: AdminState = {
     limit: 20,
   },
   feedback: null, // ✅ NEW
+  complaints: [], // ✅ NEW
 }
 
 // ==============================
 // 3. Async Thunks (Typed)
 // ==============================
+
+export const fetchComplaints = createAsyncThunk<{ success: boolean; data: any[] }, void>(
+  "admin/fetchComplaints",
+  async (_, { rejectWithValue }) => {
+    try {
+      const response = await adminService.getComplaints()
+      return response as any
+    } catch (error: any) {
+      return rejectWithValue(error.response?.data?.message || "Failed to fetch complaints")
+    }
+  }
+)
+
+export const collectRiderCash = createAsyncThunk(
+  "admin/collectRiderCash",
+  async (riderId: string, { rejectWithValue }) => {
+    try {
+      const response = await adminService.collectCash(riderId)
+      return { riderId, message: response.message }
+    } catch (error: any) {
+      return rejectWithValue(error.response?.data?.message || "Failed to collect cash")
+    }
+  }
+)
+
+export const updateComplaintStatus = createAsyncThunk<{ success: boolean; data: any }, { id: string; status: string }>(
+  "admin/updateComplaintStatus",
+  async ({ id, status }, { rejectWithValue }) => {
+    try {
+      const response = await adminService.updateComplaintStatus(id, status)
+      return response as any
+    } catch (error: any) {
+      return rejectWithValue(error.response?.data?.message || "Failed to update complaint status")
+    }
+  }
+)
 
 export const fetchAdminStats = createAsyncThunk<AdminStatsResponse, void>(
   "admin/fetchAdminStats",
@@ -765,9 +805,36 @@ const adminSlice = createSlice({
         }
       })
 
+      // 🟢 Complaints
+      .addCase(fetchComplaints.fulfilled, (state, action) => {
+        state.isLoading = false
+        state.complaints = action.payload.data || []
+      })
+      .addCase(updateComplaintStatus.fulfilled, (state, action) => {
+        state.isLoading = false
+        const updated = action.payload.data
+        const index = state.complaints.findIndex(c => c._id === updated._id)
+        if (index !== -1) {
+          state.complaints[index] = updated
+        }
+      })
+
       // 🟢 Fetch Categories
       .addCase(fetchCategories.fulfilled, () => {
         // Categories don't need to be stored in state, but we can if needed
+      })
+
+      // 🟢 Collect Rider Cash
+      .addCase(collectRiderCash.fulfilled, (state, action) => {
+        state.isLoading = false
+        const { riderId } = action.payload
+        const index = state.riders.findIndex(r => r._id === riderId)
+        if (index !== -1) {
+          if (!state.riders[index].stats) {
+            state.riders[index].stats = { totalDeliveries: 0, totalEarnings: 0, pendingCashToRemit: 0 }
+          }
+          state.riders[index].stats.pendingCashToRemit = 0
+        }
       })
 
       // Standard Pending/Rejected handlers

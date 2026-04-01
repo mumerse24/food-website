@@ -16,11 +16,21 @@ const storedAdmin = localStorage.getItem("adminData");
 const storedToken = localStorage.getItem("token") || localStorage.getItem("adminToken");
 
 let initialUser = null;
-if (storedUser && storedUser !== "null") {
-  initialUser = JSON.parse(storedUser);
-} else if (storedAdmin && storedAdmin !== "null") {
-  initialUser = JSON.parse(storedAdmin);
-  initialUser.role = "admin"; // Ensure role is explicitly set for safety
+if (storedUser && storedUser !== "null" && storedUser !== "undefined") {
+  try {
+    initialUser = JSON.parse(storedUser);
+  } catch (e) {
+    console.error("Error parsing storedUser:", e);
+    localStorage.removeItem("user");
+  }
+} else if (storedAdmin && storedAdmin !== "null" && storedAdmin !== "undefined") {
+  try {
+    initialUser = JSON.parse(storedAdmin);
+    if (initialUser) initialUser.role = "admin";
+  } catch (e) {
+    console.error("Error parsing storedAdmin:", e);
+    localStorage.removeItem("adminData");
+  }
 }
 
 const initialState: AuthState = {
@@ -110,6 +120,29 @@ export const changePassword = createAsyncThunk(
   },
 )
 
+export const getProfile = createAsyncThunk(
+  "auth/getProfile",
+  async (_, { rejectWithValue }) => {
+    try {
+      const response = await api.get<ApiResponse<User>>("/auth/me")
+      // The backend returns { success: true, user: { ... } }
+      // Our ApiResponse type expects data: T, but backend sends user: T
+      // Let's normalize it here
+      const user = (response.data as any).user || response.data.data
+      localStorage.setItem("user", JSON.stringify(user))
+      return user
+    } catch (error: any) {
+      return rejectWithValue(error.response?.data?.message || "Failed to fetch profile")
+    }
+  },
+  {
+    condition: (_, { getState }) => {
+      const { auth } = getState() as { auth: AuthState }
+      if (auth.isLoading) return false
+    }
+  }
+)
+
 const authSlice = createSlice({
   name: "auth",
   initialState,
@@ -192,6 +225,18 @@ const authSlice = createSlice({
       .addCase(changePassword.rejected, (state, action) => {
         state.isLoading = false
         state.error = action.payload as string
+      })
+      // Get Profile
+      .addCase(getProfile.pending, (state) => {
+        state.isLoading = true
+      })
+      .addCase(getProfile.fulfilled, (state, action) => {
+        state.isLoading = false
+        state.user = action.payload
+        state.isAuthenticated = true
+      })
+      .addCase(getProfile.rejected, (state) => {
+        state.isLoading = false
       })
   },
 })

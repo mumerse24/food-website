@@ -24,6 +24,12 @@ export const fetchAllMenuItems = createAsyncThunk(
     } catch (error: any) {
       return rejectWithValue(error.response?.data?.message || "Failed to load menu")
     }
+  },
+  {
+    condition: (_, { getState }) => {
+      const { menu } = getState() as { menu: MenuState }
+      if (menu.isLoading) return false
+    }
   }
 )
 

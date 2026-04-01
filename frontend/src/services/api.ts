@@ -196,16 +196,8 @@ api.interceptors.response.use(
       console.warn("🚫 Forbidden access detected")
 
       if (typeof window !== 'undefined') {
-        // Clear admin token since it's invalid for this action
-        localStorage.removeItem("adminToken");
-        localStorage.removeItem("adminUser");
-
-        const message = "You don't have admin permission to perform this action."
+        const message = "You don't have permission to perform this action."
         alert(message)
-
-        setTimeout(() => {
-          window.location.href = '/admin/login'
-        }, 1000)
       }
     }
 

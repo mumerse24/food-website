@@ -5,14 +5,30 @@ const helmet = require("helmet")
 const rateLimit = require("express-rate-limit")
 require("dotenv").config()
 const admin = require("firebase-admin")
-const serviceAccount = require("./food-delivery-app-f3bd5-firebase-adminsdk-fbsvc-f0ed1f7823.json")
+const fs = require('fs')
+const path = require('path')
 
 // Initialize Firebase Admin
 try {
-  admin.initializeApp({
-    credential: admin.credential.cert(serviceAccount),
-  })
-  console.log("✅ Firebase Admin initialized successfully")
+  let serviceAccount;
+  const credentialPath = path.join(__dirname, "food-delivery-app-f3bd5-firebase-adminsdk-fbsvc-f0ed1f7823.json");
+
+  if (process.env.FIREBASE_CREDENTIALS) {
+    // In production (Railway), load from environment variable
+    serviceAccount = JSON.parse(process.env.FIREBASE_CREDENTIALS);
+  } else if (fs.existsSync(credentialPath)) {
+    // In local development, load from file
+    serviceAccount = require(credentialPath);
+  } else {
+    console.warn("⚠️ Firebase credentials not found. Notifications/Firebase won't work unless FIREBASE_CREDENTIALS is set.");
+  }
+
+  if (serviceAccount) {
+    admin.initializeApp({
+      credential: admin.credential.cert(serviceAccount),
+    })
+    console.log("✅ Firebase Admin initialized successfully")
+  }
 } catch (error) {
   console.error("❌ Firebase Admin initialization error:", error)
 }
@@ -132,6 +148,11 @@ app.use("/api/cart", apiLimiter, require("./routes/cart"))
 app.use("/api/admin", apiLimiter, require("./routes/admin"))
 app.use("/api/rider", apiLimiter, require("./routes/rider"))
 app.use("/api/contact", apiLimiter, require("./routes/contact"))
+app.use("/api/reviews", apiLimiter, require("./routes/reviews"))
+app.use("/api/feedback", apiLimiter, require("./routes/feedback"))
+app.use("/api/landmarks", apiLimiter, require("./routes/landmarks"))
+app.use("/api/messages", apiLimiter, require("./routes/messages"))
+app.use("/api/chat", apiLimiter, require("./routes/chat"))
 
 // ✅ Add seed routes AFTER app is defined
 app.use("/api/seed", apiLimiter, require("./routes/seedroutes"))

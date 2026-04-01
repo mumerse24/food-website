@@ -4,10 +4,11 @@ import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet"
 import { Search, Menu as MenuIcon, LogIn, UserPlus, LogOut, User, UtensilsCrossed, History, Home } from "lucide-react"
 import { CartSidebar } from "@/components/cart-sidebar"
 import { AuthModal } from "@/components/auth-modal"
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import { Link, useNavigate } from "react-router-dom"
 import { useDispatch, useSelector } from "react-redux"
-import { logout } from "@/store/slices/authSlice"
+import { logout, getProfile, setUser } from "@/store/slices/authSlice"
+import { useLocation } from "react-router-dom"
 
 export function Header() {
   const [authModalOpen, setAuthModalOpen] = useState(false)
@@ -15,8 +16,11 @@ export function Header() {
 
   const dispatch = useDispatch()
   const navigate = useNavigate()
+  const location = useLocation()
+  const adminToken = localStorage.getItem("adminToken")
+  const riderToken = localStorage.getItem("riderToken")
 
-  const { isAuthenticated, user } = useSelector((state: any) => state.auth)
+  const { isAuthenticated, user, isLoading } = useSelector((state: any) => state.auth)
 
   const openSignIn = () => {
     setAuthMode("signin")
@@ -35,9 +39,17 @@ export function Header() {
     setAuthModalOpen(true)
   }
   const handleLogout = () => {
+    localStorage.removeItem("adminToken")
+    localStorage.removeItem("riderToken")
     dispatch(logout())
     navigate("/") // redirect to homepage after logout
   }
+
+  useEffect(() => {
+    if (isAuthenticated) {
+      dispatch(getProfile() as any)
+    }
+  }, [dispatch, isAuthenticated, location.pathname]) // ✅ Re-fetch on navigation to keep state in sync
 
   // ✅ NEW: Handle Order History
   const handleOrderHistory = () => {
@@ -112,34 +124,60 @@ export function Header() {
             <CartSidebar />
 
             {/* Auth Buttons */}
-            {isAuthenticated ? (
+            {isLoading ? (
+              <div className="flex items-center space-x-3">
+                <div className="w-8 h-8 rounded-full bg-gray-200 animate-pulse"></div>
+                <div className="w-24 h-8 rounded-md bg-gray-200 animate-pulse"></div>
+              </div>
+            ) : (isAuthenticated && user?.role === 'customer') ? (
               <div className="flex items-center space-x-3">
                 <div className="flex items-center space-x-2">
                   <div className="w-8 h-8 bg-gradient-to-br from-amber-100 to-orange-100 rounded-full flex items-center justify-center">
                     <User className="w-4 h-4 text-amber-600" />
                   </div>
                   <div className="flex flex-col">
-                    <span className="text-sm font-medium text-gray-900">{user?.name || "User"}</span>
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs text-amber-600 font-bold">{user?.loyaltyPoints || 0} pts</span>
-                      <span className="text-gray-300">|</span>
-                      <button
-                        onClick={handleOrderHistory}
-                        className="text-xs text-amber-600 hover:text-amber-700 text-left"
-                      >
-                        Orders
-                      </button>
+                    <span className="text-sm font-medium text-gray-900 leading-none mb-1">
+                      {user?.name || 'User'}
+                    </span>
+                    <div className="flex items-center gap-1.5 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200 shadow-sm animate-in fade-in zoom-in-95 duration-500">
+                      <span className="text-amber-500 text-[10px]">⭐</span>
+                      <span className="text-xs text-amber-700 font-black whitespace-nowrap">
+                        {user?.loyaltyPoints || 0} Pts
+                      </span>
                     </div>
                   </div>
                 </div>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={handleLogout}
-                  className="hover:bg-amber-50 border border-amber-200"
-                >
-                  <LogOut className="w-4 h-4 mr-2" />
-                  Sign Out
+                <Button variant="ghost" size="sm" onClick={handleLogout} className="hover:bg-amber-50 border border-amber-200">
+                  <LogOut className="w-4 h-4 mr-2" /> Sign Out
+                </Button>
+              </div>
+            ) : (adminToken || (isAuthenticated && user?.role === 'admin')) ? (
+              <div className="flex items-center space-x-3">
+                <div className="w-8 h-8 bg-gradient-to-br from-blue-100 to-blue-200 rounded-full flex items-center justify-center">
+                  <User className="w-4 h-4 text-blue-600" />
+                </div>
+                <span className="text-sm font-medium text-gray-900 border-r pr-3">Courier Partner</span>
+                <Button variant="outline" size="sm" onClick={() => navigate("/rider/dashboard")} className="border-blue-500 text-blue-600 hover:bg-blue-50">
+                  Rider Dashboard
+                </Button>
+                <Button variant="ghost" size="sm" onClick={handleLogout} className="hover:bg-blue-50 border border-blue-200">
+                  <LogOut className="w-4 h-4 mr-2" /> Sign Out
+                </Button>
+              </div>
+            ) : isAuthenticated ? (
+              <div className="flex items-center space-x-3">
+                <div className="flex items-center space-x-2">
+                  <div className="w-8 h-8 bg-gradient-to-br from-amber-100 to-orange-100 rounded-full flex items-center justify-center">
+                    <User className="w-4 h-4 text-amber-600" />
+                  </div>
+                  <div className="flex flex-col">
+                    <span className="text-sm font-medium text-gray-900 leading-none mb-1">
+                      {user?.name || 'User'}
+                    </span>
+                  </div>
+                </div>
+                <Button variant="ghost" size="sm" onClick={handleLogout} className="hover:bg-amber-50 border border-amber-200">
+                  <LogOut className="w-4 h-4 mr-2" /> Sign Out
                 </Button>
               </div>
             ) : (
@@ -231,8 +269,17 @@ export function Header() {
                     </Link>
                   </nav>
 
-                  {/* Mobile Auth Buttons */}
-                  {isAuthenticated ? (
+                  {isLoading ? (
+                    <div className="flex flex-col space-y-4 pt-4">
+                      <div className="flex items-center space-x-3 p-3 bg-gray-50 rounded-lg animate-pulse">
+                        <div className="w-10 h-10 bg-gray-200 rounded-full"></div>
+                        <div className="flex-1 space-y-2">
+                          <div className="h-4 bg-gray-200 rounded w-1/2"></div>
+                          <div className="h-3 bg-gray-200 rounded w-1/3"></div>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (isAuthenticated && user?.role === 'customer') ? (
                     <>
                       {/* User Info */}
                       <div className="flex items-center space-x-3 p-3 bg-amber-50 rounded-lg">
@@ -241,23 +288,76 @@ export function Header() {
                         </div>
                         <div className="flex-1">
                           <p className="font-medium text-gray-900">{user?.name || "User"}</p>
-                          <button
-                            onClick={handleOrderHistory}
-                            className="text-sm text-amber-600 hover:text-amber-700 mt-1"
-                          >
-                            View Order History
-                          </button>
+                          <div className="flex items-center gap-2 mt-1">
+                            <div className="flex items-center gap-1 bg-amber-100 px-2 py-0.5 rounded-full">
+                              <span className="text-amber-600 text-[10px]">⭐</span>
+                              <span className="text-xs text-amber-700 font-black">{user?.loyaltyPoints || 0} Pts</span>
+                            </div>
+                            <span className="text-gray-300">|</span>
+                            <button
+                              onClick={handleOrderHistory}
+                              className="text-xs text-amber-600 hover:text-amber-700 font-medium"
+                            >
+                              Orders
+                            </button>
+                          </div>
                         </div>
                       </div>
 
                       {/* Logout Button */}
-                      <Button
-                        variant="outline"
-                        onClick={handleLogout}
-                        className="justify-start bg-transparent hover:bg-amber-50 border-amber-200"
-                      >
-                        <LogOut className="w-5 h-5 mr-3" />
-                        Logout
+                      <Button variant="outline" onClick={handleLogout} className="justify-start bg-transparent hover:bg-amber-50 border-amber-200">
+                        <LogOut className="w-5 h-5 mr-3" /> Logout
+                      </Button>
+                    </>
+                  ) : (adminToken || (isAuthenticated && user?.role === 'admin')) ? (
+                    <>
+                      {/* User Info */}
+                      <div className="flex items-center space-x-3 p-3 bg-amber-50 rounded-lg">
+                        <div className="w-10 h-10 bg-gradient-to-br from-amber-100 to-orange-100 rounded-full flex items-center justify-center">
+                          <User className="w-5 h-5 text-amber-600" />
+                        </div>
+                        <div className="flex-1">
+                          <p className="font-medium text-gray-900">System Admin</p>
+                        </div>
+                      </div>
+                      <Button variant="outline" onClick={() => navigate("/admin/dashboard")} className="justify-start bg-transparent hover:bg-amber-50 border-amber-200 text-amber-600">
+                        Admin Dashboard
+                      </Button>
+                      <Button variant="outline" onClick={handleLogout} className="justify-start bg-transparent hover:bg-amber-50 border-amber-200">
+                        <LogOut className="w-5 h-5 mr-3" /> Logout
+                      </Button>
+                    </>
+                  ) : riderToken ? (
+                    <>
+                      {/* User Info */}
+                      <div className="flex items-center space-x-3 p-3 bg-blue-50 rounded-lg">
+                        <div className="w-10 h-10 bg-gradient-to-br from-blue-100 to-blue-200 rounded-full flex items-center justify-center">
+                          <User className="w-5 h-5 text-blue-600" />
+                        </div>
+                        <div className="flex-1">
+                          <p className="font-medium text-gray-900">Courier Partner</p>
+                        </div>
+                      </div>
+                      <Button variant="outline" onClick={() => navigate("/rider/dashboard")} className="justify-start bg-transparent hover:bg-blue-50 border-blue-200 text-blue-600">
+                        Rider Dashboard
+                      </Button>
+                      <Button variant="outline" onClick={handleLogout} className="justify-start bg-transparent hover:bg-blue-50 border-blue-200">
+                        <LogOut className="w-5 h-5 mr-3" /> Logout
+                      </Button>
+                    </>
+                  ) : isAuthenticated ? (
+                    <>
+                      {/* User Info */}
+                      <div className="flex items-center space-x-3 p-3 bg-amber-50 rounded-lg">
+                        <div className="w-10 h-10 bg-gradient-to-br from-amber-100 to-orange-100 rounded-full flex items-center justify-center">
+                          <User className="w-5 h-5 text-amber-600" />
+                        </div>
+                        <div className="flex-1">
+                          <p className="font-medium text-gray-900">{user?.name || "User"}</p>
+                        </div>
+                      </div>
+                      <Button variant="outline" onClick={handleLogout} className="justify-start bg-transparent hover:bg-amber-50 border-amber-200">
+                        <LogOut className="w-5 h-5 mr-3" /> Logout
                       </Button>
                     </>
                   ) : (

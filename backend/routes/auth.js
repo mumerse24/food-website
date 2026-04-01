@@ -342,4 +342,71 @@ router.post("/fcm-token", auth, async (req, res) => {
   }
 });
 
+// @route   POST /api/auth/fcm-token
+// @desc    Update FCM token for user
+// @access  Private
+router.post("/fcm-token", auth, async (req, res) => {
+  try {
+    const { token } = req.body
+    if (!token) return res.status(400).json({ success: false, message: "Token is required" })
+
+    const user = await User.findById(req.user.id)
+    if (!user) return res.status(404).json({ success: false, message: "User not found" })
+
+    // If token not already in array, add it
+    if (!user.fcmTokens.includes(token)) {
+      user.fcmTokens.push(token)
+      await user.save()
+    }
+
+    res.json({ success: true, message: "FCM token synchronized" })
+  } catch (error) {
+    console.error("FCM token sync error:", error)
+    res.status(500).json({ success: false, message: "Server error" })
+  }
+})
+
+// @route   POST /api/auth/saved-addresses
+// @desc    Add a saved address
+// @access  Private
+router.post("/saved-addresses", auth, async (req, res) => {
+  try {
+    const { name, address, city, state, zipCode, coordinates } = req.body
+    if (!name || !address) {
+      return res.status(400).json({ success: false, message: "Name and address are required" })
+    }
+
+    const user = await User.findById(req.user.id)
+    if (!user) return res.status(404).json({ success: false, message: "User not found" })
+
+    user.savedAddresses.push({ name, address, city, state, zipCode, coordinates })
+    await user.save()
+
+    res.json({ success: true, message: "Address saved successfully", savedAddresses: user.savedAddresses })
+  } catch (error) {
+    console.error("Save address error:", error)
+    res.status(500).json({ success: false, message: "Server error" })
+  }
+})
+
+// @route   DELETE /api/auth/saved-addresses/:id
+// @desc    Delete a saved address
+// @access  Private
+router.delete("/saved-addresses/:addressId", auth, async (req, res) => {
+  try {
+    const user = await User.findById(req.user.id)
+    if (!user) return res.status(404).json({ success: false, message: "User not found" })
+
+    user.savedAddresses = user.savedAddresses.filter(
+      (addr) => addr._id.toString() !== req.params.addressId
+    )
+    await user.save()
+
+    res.json({ success: true, message: "Address deleted successfully", savedAddresses: user.savedAddresses })
+  } catch (error) {
+    console.error("Delete address error:", error)
+    res.status(500).json({ success: false, message: "Server error" })
+  }
+})
+
 module.exports = router
